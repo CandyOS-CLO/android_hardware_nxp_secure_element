@@ -1,3 +1,2 @@
-# HALs released in Android P
-
-b0651ee4fb910a3722023058707300cdde9e824cfbe015e57abd27f02d4b4aed vendor.nxp.nxpese@1.0::INxpEse
+0a20b489f46fa92ba1326829980295a91899cd90e4cfd09978de1e12825a3d09 vendor.nxp.nxpese@1.0::types
+a425db7dd1ff3ef8c311ad2923f06a2d5dad7b90d3b38320fcbe7fcc4aa89e90 vendor.nxp.nxpese@1.0::INxpEse

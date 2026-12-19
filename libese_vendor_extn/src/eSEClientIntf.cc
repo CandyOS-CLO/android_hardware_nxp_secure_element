@@ -1,6 +1,6 @@
 /******************************************************************************
  *
- *  Copyright 2018-2019, 2023, 2025 NXP
+ *  Copyright 2018-2019, 2023, 2025-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -57,7 +57,7 @@ static bool jcopOsUpdateRequired(ESE_CLIENT_INTF intf);
 **
 ** Description:     HAL service entry criteria is verified
 **                  Read the interface and condition for ese Update(JCOP
-*download/LS download)
+* download/LS download)
 **                  from the config file and file path and validate.
 **
 ** Returns:         SUCCESS of ok

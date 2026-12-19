@@ -1,5 +1,6 @@
 /*
- * Copyright 2019-2023,2025 NXP
+ * Copyright (C) 2026 The Android Open Source Project
+ * Copyright 2019-2023,2025-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -68,8 +69,8 @@ public class SemsExecutor {
   private boolean lsCommandSeen = false;
   private byte mState;
   private static SemsExecutor sSemsExecutor;
-  public String SEMS_HASH_TYPE_SHA1 = "SHA1";
-  public String SEMS_HASH_TYPE_SHA256 = "SHA256";
+  private String SEMS_HASH_TYPE_SHA1 = "SHA1";
+  private String SEMS_HASH_TYPE_SHA256 = "SHA256";
   /**
    * AID of the SEMS Application Instance.
    */
@@ -97,9 +98,13 @@ public class SemsExecutor {
    * The Input APDU channel information
    * @param void
    *
-   * @return {@code SemsExecutor}.
+   * @return {@code SemsExecutor} null if context or semschannel is null.
    */
   public static SemsExecutor getInstance(ISemsApduChannel semsChannel, Context context) {
+    if (context == null || semsChannel == null) {
+      Log.e(TAG, "getInstance: context or semsChannel is null");
+      return null;
+    }
     sChannel = semsChannel;
     sContext = context;
     if (sSemsExecutor == null) {
@@ -121,6 +126,10 @@ public class SemsExecutor {
    * @return {@code status} 0 in SUCCESS, otherwise -1 in failure
    */
   public synchronized int setHashAlgorithm(String shaType) {
+    if (shaType == null) {
+      Log.e(TAG, "setHashAlgorithm: shaType is null");
+      return -1;
+    }
     this.shatype = shaType;
     return 0;
   }
@@ -178,7 +187,7 @@ public class SemsExecutor {
       Log.d(TAG, "Select SEMS applet: ");
       return sChannel.open(AID_MEM);
     } catch (IOException e) {
-      e.printStackTrace();
+      Log.e(TAG, "IOException in selectSEMSApplet", e);
     }
     return null;
   }
@@ -265,7 +274,9 @@ public class SemsExecutor {
         Log.d(TAG, "******* Processing LS Certificate 1/1 command");
 
         byte[] rapdu = sChannel.transmit(command);
-        mSemsFileOp.putIntoLog(rapdu, SemsCertResponse);
+        if (rapdu != null) {
+          mSemsFileOp.putIntoLog(rapdu, SemsCertResponse);
+        }
         return rapdu;
       } else { // Two/Three commands based on tag length
         byte[] rapdu;
@@ -344,7 +355,7 @@ public class SemsExecutor {
         return Arrays.copyOfRange(rapdu, rapdu.length - 2, rapdu.length);
       }
     } catch (IOException ie) {
-      ie.printStackTrace();
+      Log.e(TAG, "IOException in sendAPCertificate", ie);
     }
     return null;
   }
@@ -371,7 +382,7 @@ public class SemsExecutor {
     try {
       return sChannel.transmit(authFrameCommand);
     } catch (IOException e) {
-      e.printStackTrace();
+      Log.e(TAG, "IOException in sendAuthenticationFrame", e);
     }
     return null;
   }
@@ -392,7 +403,7 @@ public class SemsExecutor {
     try {
       return sChannel.transmit(data);
     } catch (IOException e) {
-      e.printStackTrace();
+      Log.e(TAG, "IOException in sendProcessScript", e);
     }
     return null;
   }
@@ -414,7 +425,7 @@ public class SemsExecutor {
     try {
       rapdu = sChannel.transmit(Arrays.copyOf(rapdu, rapdu.length - 2));
     } catch (IOException e) {
-      e.printStackTrace();
+      Log.e(TAG, "IOException in sendToSE", e);
     }
     mSemsFileOp.putIntoLog(rapdu, SEResponse);
     return rapdu;
@@ -441,7 +452,7 @@ public class SemsExecutor {
       return sChannel.transmit(
           SemsUtil.append(SemsUtil.append(processSEResponseHeader, processSEResponseLen), rapdu));
     } catch (IOException e) {
-      e.printStackTrace();
+      Log.e(TAG, "IOException in sendProcessSEResponse", e);
     }
     return null;
   }
@@ -477,6 +488,10 @@ public class SemsExecutor {
   public SemsStatus executeScript(String scriptIn, String scriptOut, ISemsCallback callback,
       ISemsAuthCallback semsAuthCallback) {
     SemsStatus status = SemsStatus.SEMS_STATUS_FAILED;
+    if (scriptOut == null || scriptIn == null) {
+      Log.e(TAG, "executeScript: scriptOut or scriptIn is null");
+      return status;
+    }
     inputScript = scriptIn;
     outputScript = scriptOut;
     this.mSemsCallback = callback;
@@ -612,7 +627,7 @@ public class SemsExecutor {
          * STEP 9 of executeScript
          */
       } catch (Exception e) {
-        e.printStackTrace();
+        Log.e(TAG, "Exception during script execution", e);
         mSemsFileOp.putIntoLog(sw6F00, ErrorResponse);
         response = sw6F00;
         return;
@@ -689,6 +704,11 @@ public class SemsExecutor {
             mSemsFileOp.putIntoLog(rapdu, SEResponse);
             {
               rapdu = sendProcessSEResponse(channelNumber, rapdu);
+              if (rapdu == null) {
+                mSemsFileOp.putIntoLog(sw6987, ErrorResponse);
+                rapdu = sw6987;
+                break;
+              }
               mSemsFileOp.putIntoLog(rapdu, SemsResponse);
 
               while (SemsUtil.getSW(rapdu) == (short) 0x6310) {
@@ -1025,6 +1045,11 @@ public class SemsExecutor {
       }
       mSemsFileOp.putIntoLog(rapdu, SEResponse);
       rapdu = sendProcessSEResponse(channelNumber, rapdu);
+      if (rapdu == null) {
+        mSemsFileOp.putIntoLog(sw6987, ErrorResponse);
+        response = sw6987;
+        return stat;
+      }
       mSemsFileOp.putIntoLog(rapdu, SemsResponse);
       while (SemsUtil.getSW(rapdu) == (short) 0x6310) {
         if ((rapdu = sendToSE(rapdu)) == null) {
@@ -1125,7 +1150,7 @@ public class SemsExecutor {
       /******** Processing Authentication command ***********/
       getDataFrame[3] = GET_AUTH_SIGNATURE;
       rapdu = sChannel.transmit(getDataFrame);
-      if ((rapdu.length != 0) && SemsUtil.getSW(rapdu) == (short) 0x9000) {
+      if ((rapdu != null) && (rapdu.length != 0) && SemsUtil.getSW(rapdu) == (short) 0x9000) {
         tlvs = SemsTLV.parse(rapdu);
         if (tlvs.size() != 0) {
           tlvSC47 = SemsTLV.find(tlvs, GET_AUTH_SIGNATURE);
@@ -1156,7 +1181,7 @@ public class SemsExecutor {
       closeLogicalChannel(channelNumber);
     } catch (IOException e) {
       closeLogicalChannel(channelNumber);
-      e.printStackTrace();
+      Log.e(TAG, "IOException in getLastSemsExecuteStatus", e);
     }
     return lastSemsExec;
   }

@@ -47,7 +47,7 @@
 #define NXP_EN_SN300U 1
 #define NXP_EN_SN330U 1
 #define NFC_NXP_MW_ANDROID_VER (17U)  /* Android version used by NFC MW */
-#define NFC_NXP_MW_VERSION_MAJ (0x04) /* MW Major Version */
+#define NFC_NXP_MW_VERSION_MAJ (0x07) /* MW Major Version */
 #define NFC_NXP_MW_VERSION_MIN (0x00) /* MW Minor Version */
 #define NFC_NXP_MW_CUSTOMER_ID (0x00) /* MW Customer Id */
 #define NFC_NXP_MW_RC_VERSION (0x00)  /* MW RC Version */
@@ -87,7 +87,7 @@ static void printSeHalVersion() {
   validation |= (NXP_EN_SN330U << 18);
   validation |= (NXP_EN_PN557 << 11);
 
-  NXP_LOG_ESE_D("SE HAL Version: NXP_AR_%02X_%05X_%02d.%02x.%02x",
+  NXP_LOG_ESE_D("SE HAL Version: NFC_AR_%02X_%05X_%02d.%02x.%02x",
                 NFC_NXP_MW_CUSTOMER_ID, validation, NFC_NXP_MW_ANDROID_VER,
                 NFC_NXP_MW_VERSION_MAJ, NFC_NXP_MW_VERSION_MIN);
 }
@@ -367,8 +367,10 @@ ESESTATUS phNxpEse_open(phNxpEse_initParams initParams) {
   wConfigStatus = phPalEse_open_and_configure(&tPalConfig, (void*)&nxpese_ctxt);
   if (wConfigStatus != ESESTATUS_SUCCESS) {
     NXP_LOG_ESE_E("phPalEse_Init Failed");
-    if (ESESTATUS_DRIVER_BUSY == wConfigStatus)
+    if (ESESTATUS_DRIVER_BUSY == wConfigStatus) {
       NXP_LOG_ESE_E("Ese Driver is Busy!!!");
+      return ESESTATUS_DRIVER_BUSY;
+    }
     goto clean_and_return;
   }
   /* Copying device handle to ESE Lib context*/

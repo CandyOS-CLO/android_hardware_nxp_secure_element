@@ -1,5 +1,6 @@
 /*
- * Copyright 2019,2022, 2024 NXP
+ * Copyright (C) 2026 The Android Open Source Project
+ * Copyright 2019,2022,2024,2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,12 +25,16 @@ import com.nxp.sems.channel.SemsOmapiApduChannel;
 public class SemsApduChannelFactory {
   public static final byte OMAPI_CHANNEL = 0;
   public static final byte RAW_CHANNEL = 1;
-  public static ISemsApduChannel mChannelFactory = null;
+  private static ISemsApduChannel mChannelFactory = null;
   public static final String TAG = "SEMS-SemsApduChannelFactory";
 
   public static ISemsApduChannel getInstance(byte type, Context context, byte terminalID)
       throws SemsException {
     synchronized (SemsApduChannelFactory.class) {
+      if (context == null) {
+        Log.e(TAG, "getInstance: context is null");
+        throw new SemsException("context is null");
+      }
       /* The singleton obj creation for OMAPI APDU channel is controlled by
          lower layer i.e. SemsOmapiApduChannel */
       if ((mChannelFactory == null && type == RAW_CHANNEL) || (type == OMAPI_CHANNEL)) {

@@ -13,6 +13,7 @@ hidl_interface {
     name: "vendor.nxp.nxpese@1.0",
     root: "vendor.nxp.nxpese",
     srcs: [
+        "types.hal",
         "INxpEse.hal",
     ],
     interfaces: [

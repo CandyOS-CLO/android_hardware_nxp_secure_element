@@ -1,6 +1,6 @@
 /******************************************************************************
  *
- *  Copyright 2018-2020, 2023, 2025 NXP
+ *  Copyright 2018-2020, 2023, 2025-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -29,7 +29,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <chrono>
 #include <iomanip>
+#include <ios>
 #include <iostream>
 #include <thread>
 #include <vector>
@@ -94,10 +97,16 @@ SESTATUS InitializeConnection() {
 }
 
 static bool SE_Transmit(uint8_t* xmitBuffer, int32_t xmitBufferSize,
-                        uint8_t* recvBuffer, int32_t /*recvBufferMaxSize*/,
+                        uint8_t* recvBuffer, int32_t recvBufferMaxSize,
                         int32_t& recvBufferActualSize,
                         int32_t /*timeoutMillisec*/) {
   bool result = false;
+
+  if (recvBufferMaxSize <= 0) {
+    ALOGE("SE_Transmit: Invalid recvBufferMaxSize %d", recvBufferMaxSize);
+    recvBufferActualSize = 0;
+    return false;
+  }
 
   std::vector<uint8_t> cmd_vec(xmitBuffer, xmitBuffer + xmitBufferSize);
   ALOGD("cmd_vec is %s", toString(cmd_vec).c_str());
@@ -113,14 +122,18 @@ static bool SE_Transmit(uint8_t* xmitBuffer, int32_t xmitBufferSize,
                                                             select_resp);
     if (channel_num != -1) {
       recvBuffer[0] = channel_num;
-      memcpy(&recvBuffer[1], &select_resp[0], select_resp.size());
-      recvBufferActualSize = static_cast<int32_t>(select_resp.size() + 1);
+      size_t copy_len = std::min(static_cast<size_t>(recvBufferMaxSize - 1),
+                                 select_resp.size());
+      memcpy(&recvBuffer[1], &select_resp[0], copy_len);
+      recvBufferActualSize = static_cast<int32_t>(copy_len + 1);
       ALOGD("Select AID Response: %s", toString(select_resp).c_str());
       ALOGD("Channel number for select AID: %d", static_cast<int>(channel_num));
       result = true;
     } else {
-      memcpy(&recvBuffer[0], &select_resp[0], select_resp.size());
-      recvBufferActualSize = static_cast<int32_t>(select_resp.size());
+      size_t copy_len =
+          std::min(static_cast<size_t>(recvBufferMaxSize), select_resp.size());
+      memcpy(&recvBuffer[0], &select_resp[0], copy_len);
+      recvBufferActualSize = static_cast<int32_t>(copy_len);
       ALOGD("openLogicalChannel Failed");
     }
   } else if (cmd_vec.size() >= 5 && cmd_vec[1] == 0x70 && cmd_vec[2] == 0x80 &&
@@ -145,8 +158,10 @@ static bool SE_Transmit(uint8_t* xmitBuffer, int32_t xmitBufferSize,
     auto status =
         SEConnection::getInstance().getTransport()->sendData(cmd_vec, resp_vec);
     if (status) {
-      memcpy(&recvBuffer[0], &resp_vec[0], resp_vec.size());
-      recvBufferActualSize = static_cast<int32_t>(resp_vec.size());
+      size_t copy_len =
+          std::min(static_cast<size_t>(recvBufferMaxSize), resp_vec.size());
+      memcpy(&recvBuffer[0], &resp_vec[0], copy_len);
+      recvBufferActualSize = static_cast<int32_t>(copy_len);
       ALOGD("resp_vec is %s", toString(resp_vec).c_str());
       result = true;
     } else {
@@ -205,26 +220,74 @@ SESTATUS perform_eSEClientUpdate() {
 static SESTATUS ExecuteSemsScript(const char* script_path,
                                   std::streampos start_offset,
                                   ExecutionState exec_state) {
-  seteSEClientState(ESE_LS_UPDATE_REQUIRED);
-  SetScriptExecutionState(exec_state);
-  auto status = eSEUpdate_SeqHandler(script_path, start_offset);
-  if (status != SESTATUS_OK) {
-    ALOGE("Failed: SEMS execution for: %s, Retrying", script_path);
-    // re-try one time
+  if (script_path == nullptr || *script_path == '\0') {
+    ALOGE("ExecuteSemsScript: invalid script_path");
+    return SESTATUS_FAILED;
+  }
+
+  constexpr int kMaxAttempts = 2;  // 1 initial + 1 retry
+  constexpr int kRetryBackoffMs = 50;
+
+  SESTATUS last_status = SESTATUS_FAILED;
+
+  const char* curr_path = script_path;
+  std::streampos curr_offset = start_offset;
+  // Prepare retry inputs
+  std::string interrupted_path;
+  std::streampos resume_offset = 0;
+
+  for (int attempt = 1; attempt <= kMaxAttempts; ++attempt) {
+    // Reset state before each attempt
     seteSEClientState(ESE_LS_UPDATE_REQUIRED);
     SetScriptExecutionState(exec_state);
-    std::string interrupted_script_path;
-    start_offset = 0;  // default start from beginning
-    // find the start_offset
-    GetInterruptedScriptPath(interrupted_script_path, start_offset, exec_state);
-    status = eSEUpdate_SeqHandler(script_path, start_offset);
+
+    const auto t_begin = std::chrono::steady_clock::now();
+    ALOGI("ExecuteSemsScript: attempt %d/%d: path=%s, offset=%lld", attempt,
+          kMaxAttempts, curr_path, static_cast<long long>(curr_offset));
+
+    last_status = eSEUpdate_SeqHandler(curr_path, curr_offset);
+
+    const auto t_end = std::chrono::steady_clock::now();
+    const long long attempt_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(t_end - t_begin)
+            .count();
+
+    if (last_status == SESTATUS_OK) {
+      ALOGI("ExecuteSemsScript: attempt %d succeeded (time taken=%lld ms)",
+            attempt, attempt_ms);
+      return last_status;
+    }
+
+    if (attempt == kMaxAttempts) {
+      ALOGE(
+          "ExecuteSemsScript: attempt %d failed (status=%d, time taken=%lld "
+          "ms). No more retries.",
+          attempt, static_cast<int>(last_status), attempt_ms);
+      break;
+    }
+
+    GetInterruptedScriptPath(interrupted_path, resume_offset, exec_state);
+
+    const bool have_interrupted_path = !interrupted_path.empty();
+    curr_path = have_interrupted_path ? interrupted_path.c_str() : script_path;
+    curr_offset = have_interrupted_path ? resume_offset : std::streampos{0};
+
+    ALOGW(
+        "ExecuteSemsScript: attempt %d failed (status=%d, %lld ms). Retrying "
+        "with %s, offset=%lld",
+        attempt, static_cast<int>(last_status), attempt_ms,
+        have_interrupted_path ? "interrupted path" : "original path",
+        static_cast<long long>(curr_offset));
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(kRetryBackoffMs));
   }
-  return status;
+
+  return last_status;
 }
 
 // Fetch last SEMS script execution status
 static SESTATUS getLastScriptExecutionState(
-    bool* is_interrupted, std::vector<uint8_t>& auth_frame_signature) {
+    bool& is_interrupted, std::vector<uint8_t>& auth_frame_signature) {
   uint8_t status = SESTATUS_FAILED;
   const uint8_t INS_GET_DATA = 0xCA;
 
@@ -239,23 +302,26 @@ static SESTATUS getLastScriptExecutionState(
   ALOGE("%s : select SEMS", __FUNCTION__);
   status = LsClient_SemsSelect(&Ch);
   if (status != SESTATUS_OK) {
-    *is_interrupted = false;
+    is_interrupted = false;
     return static_cast<SESTATUS>(status);
   }
   std::vector<uint8_t> resp_vec;
 
   status = LsClient_SemsSendGetDataCmd(INS_GET_DATA, P2_EXE_STATUS, resp_vec);
   if (status == SESTATUS_OK) {
-    const uint32_t resp_size = resp_vec.size();
-    if (resp_size >= 3 && resp_vec[resp_size - 2] == 0x90 &&
-        resp_vec[resp_size - 1] == 0x00) {
+    auto resp_size = resp_vec.size();
+    if (resp_size >= 3 && resp_vec.at(resp_size - 2) == 0x90 &&
+        resp_vec.at(resp_size - 1) == 0x00) {
       // third byte from starting is the response code
-      *is_interrupted = (resp_vec[2] == 0x01) ? true : false;
+      is_interrupted = (resp_vec[2] == 0x01) ? true : false;
     }
-    if (*is_interrupted) {
+    if (is_interrupted) {
       resp_vec.resize(0);
       status = LsClient_SemsSendGetDataCmd(INS_GET_DATA, P2_GET_AUTH_FRAME_SIGN,
                                            resp_vec);
+      if (resp_vec.size() <= 3) {
+        status = SESTATUS_FAILED;
+      }
       if (status == SESTATUS_OK) {
         auth_frame_signature.assign(&resp_vec[4], &resp_vec[4] + resp_vec[3]);
       }
@@ -292,7 +358,7 @@ static SESTATUS GetInterruptedScriptPath(std::string& interrupted_script_path,
                                          ExecutionState exe_state) {
   bool sems_interrupted = false;
   std::vector<uint8_t> interrupted_sems_auth_frame_sign;
-  auto status = getLastScriptExecutionState(&sems_interrupted,
+  auto status = getLastScriptExecutionState(sems_interrupted,
                                             interrupted_sems_auth_frame_sign);
   const LoadUpdateScriptMetaInfo* interrupted_script = nullptr;
   if (sems_interrupted) {
@@ -514,6 +580,60 @@ void RetryPrepareUpdate(const std::string& script_dir_path) {
     }
     android::base::SetProperty(kEseLoadRetryCountProp,
                                std::to_string(retry_cnt));
+  }
+}
+
+// Perform security-hardened check before using the file
+static bool ValidateScriptPathSecure(const char* path) {
+  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) {
+    ALOGE("Script doesn't exist or is not readable: %s (errno=%d: %s)", path,
+          errno, std::strerror(errno));
+    return false;
+  }
+
+  struct stat st{};
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+    ALOGE("Script %s is not a regular file:(errno=%d: %s)", path, errno,
+          std::strerror(errno));
+    close(fd);
+    return false;
+  }
+
+  close(fd);
+  return true;
+}
+
+/***************************************************************************
+**
+** Function:        RunSingleScriptNoVersionCheck
+**
+** Description:     Directly executes single script available at fixed
+**                  path without performing version check
+**
+** Returns:         void
+**
+*******************************************************************************/
+
+void RunSingleScriptNoVersionCheck() {
+  const char* kScriptPath =
+      "/data/vendor/se_update_agent/loaderservice_updater.txt";
+
+  if (!ValidateScriptPathSecure(kScriptPath)) {
+    return;
+  }
+
+  auto exec_status = ExecuteSemsScript(kScriptPath, 0, ExecutionState::LOAD);
+  if (exec_status == SESTATUS_OK) {
+    ALOGI("Execution completed successfully");
+
+    // remove the script to avoid re-execution
+    if (std::remove(kScriptPath) != 0) {
+      ALOGW("Post-exec cleanup: failed to remove script %s (errno=%d: %s)",
+            kScriptPath, errno, std::strerror(errno));
+    }
+  } else {
+    ALOGE("Execution failed (status=%d) for %s", exec_status, kScriptPath);
   }
 }
 

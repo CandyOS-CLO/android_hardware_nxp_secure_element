@@ -1,6 +1,6 @@
 /*******************************************************************************
  *
- *  Copyright 2018-2019, 2022, 2025 NXP
+ *  Copyright 2018-2019, 2022, 2025-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -348,9 +348,11 @@ tLSC_STATUS LSC_OpenChannel(Lsc_ImageInfo_t* Os_info, tLSC_STATUS status,
                ((rspApdu.p_data[rspApdu.len - 2] == 0x90) &&
                 (rspApdu.p_data[rspApdu.len - 1] == 0x00))) {
       uint8_t cnt = Os_info->channel_cnt;
-      Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[rspApdu.len - 3];
-      Os_info->Channel_Info[cnt].isOpend = true;
-      Os_info->channel_cnt++;
+      if (cnt < (sizeof(Os_info->Channel_Info) / sizeof(Os_info->Channel_Info[0]))) {
+        Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[rspApdu.len - 3];
+        Os_info->Channel_Info[cnt].isOpend = true;
+        Os_info->channel_cnt++;
+      }
       status = STATUS_OKAY;
     } else {
       memcpy(&lsExecuteResp[2], &rspApdu.p_data[rspApdu.len - 2], 2);
@@ -441,11 +443,13 @@ tLSC_STATUS LSC_SelectLsc(Lsc_ImageInfo_t* Os_info, tLSC_STATUS status,
       status = Process_SelectRsp(&rspApdu.p_data[0], (rspApdu.len - 2));
 #else
       const uint8_t cnt = Os_info->channel_cnt;
-      Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[0];
-      ALOGD("Channel_cnt = %d channel_id= %d", cnt,
-            Os_info->Channel_Info[cnt].channel_id);
-      Os_info->Channel_Info[cnt].isOpend = true;
-      Os_info->channel_cnt++;
+      if (cnt < (sizeof(Os_info->Channel_Info) / sizeof(Os_info->Channel_Info[0]))) {
+        Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[0];
+        ALOGD("Channel_cnt = %d channel_id= %d", cnt,
+              Os_info->Channel_Info[cnt].channel_id);
+        Os_info->Channel_Info[cnt].isOpend = true;
+        Os_info->channel_cnt++;
+      }
       status = Process_SelectRsp(&rspApdu.p_data[1], (rspApdu.len - 2));
 #endif
       ALOGD(
@@ -486,9 +490,11 @@ tLSC_STATUS LSC_SelectLsc(Lsc_ImageInfo_t* Os_info, tLSC_STATUS status,
         status = Process_SelectRsp(rspApdu.p_data, (rspApdu.len - 2));
 #else
         const uint8_t cnt = Os_info->channel_cnt;
-        Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[0];
-        Os_info->Channel_Info[cnt].isOpend = true;
-        Os_info->channel_cnt++;
+        if (cnt < (sizeof(Os_info->Channel_Info) / sizeof(Os_info->Channel_Info[0]))) {
+          Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[0];
+          Os_info->Channel_Info[cnt].isOpend = true;
+          Os_info->channel_cnt++;
+        }
         status = Process_SelectRsp(&rspApdu.p_data[1], (rspApdu.len - 2));
 #endif
         ALOGI("Updater Type changed to SEMSUpdater");
@@ -1071,15 +1077,22 @@ tLSC_STATUS LSC_SendtoEse(Lsc_ImageInfo_t* Os_info, tLSC_STATUS status,
            (rspApdu.p_data[rspApdu.len - 1] == 0x00))) {
         ALOGE("open channel success");
         const uint8_t cnt = Os_info->channel_cnt;
-        Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[rspApdu.len - 3];
-        Os_info->Channel_Info[cnt].isOpend = true;
-        Os_info->channel_cnt++;
+        if (cnt < (sizeof(Os_info->Channel_Info) / sizeof(Os_info->Channel_Info[0]))) {
+          Os_info->Channel_Info[cnt].channel_id = rspApdu.p_data[rspApdu.len - 3];
+          Os_info->Channel_Info[cnt].isOpend = true;
+          Os_info->channel_cnt++;
+        }
       } else {
-        ALOGE("channel open faield");
+        ALOGE("channel open failed");
       }
     }
-    memcpy(pTranscv_Info->sRecvData, rspApdu.p_data, rspApdu.len);
-    status = Process_EseResponse(pTranscv_Info, rspApdu.len, Os_info);
+    if (rspApdu.len > sizeof(pTranscv_Info->sRecvData)) {
+      ALOGE("%s: Response length exceeds buffer size", fn);
+      status = STATUS_FAILED;
+    } else {
+      memcpy(pTranscv_Info->sRecvData, rspApdu.p_data, rspApdu.len);
+      status = Process_EseResponse(pTranscv_Info, rspApdu.len, Os_info);
+    }
   }
   ALOGD("%s: exit: status=0x%x", fn, status);
   return status;
@@ -1120,10 +1133,15 @@ tLSC_STATUS LSC_SendtoLsc(Lsc_ImageInfo_t* Os_info, tLSC_STATUS status,
   if (transStat != STATUS_SUCCESS) {
     ALOGE("%s: Transceive failed; status=0x%X", fn, transStat);
   } else {
-    memcpy(pTranscv_Info->sRecvData, rspApdu.p_data, rspApdu.len);
+    if (rspApdu.len > sizeof(pTranscv_Info->sRecvData)) {
+      ALOGE("%s: Response length exceeds buffer size", fn);
+      status = STATUS_FAILED;
+    } else {
+      memcpy(pTranscv_Info->sRecvData, rspApdu.p_data, rspApdu.len);
 
-    status = LSC_ProcessResp(Os_info, static_cast<int32_t>(rspApdu.len),
-                             pTranscv_Info, tType);
+      status = LSC_ProcessResp(Os_info, static_cast<int32_t>(rspApdu.len),
+                               pTranscv_Info, tType);
+    }
   }
   phLS_free(cmdApdu.p_data);
   ALOGD("%s: exit: status=0x%x", fn, status);
@@ -1251,6 +1269,12 @@ tLSC_STATUS LSC_ProcessResp(Lsc_ImageInfo_t* image_info, int32_t recvlen,
   }
 
   else if ((recvlen > 0x02) && (sw[0] == 0x63) && (sw[1] == 0x10)) {
+    static int recursion_depth = 0;
+    if (recursion_depth >= 10) {
+      ALOGE("%s: recursion depth limit reached", fn);
+      return STATUS_FAILED;
+    }
+    recursion_depth++;
     if (temp_len != 0) {
       memcpy((trans_info->sTemp_recvbuf + temp_len), RecvData, (recvlen - 2));
       trans_info->sSendlength = temp_len + (recvlen - 2);
@@ -1262,6 +1286,7 @@ tLSC_STATUS LSC_ProcessResp(Lsc_ImageInfo_t* image_info, int32_t recvlen,
       trans_info->sSendlength = recvlen - 2;
     }
     status = LSC_SendtoEse(image_info, status, trans_info);
+    recursion_depth--;
   } else if ((recvlen > 0x02) && (sw[0] == 0x63) && (sw[1] == 0x20)) {
     AID_ARRAY[0] = recvlen + 3;
     AID_ARRAY[1] = 00;
@@ -1334,6 +1359,10 @@ tLSC_STATUS Process_EseResponse(Lsc_TranscieveInfo_t* pTranscv_Info,
     pTranscv_Info->sSendData[xx++] = 0x80;
     pTranscv_Info->sSendData[xx++] = 0x00;
     pTranscv_Info->sSendData[xx++] = static_cast<uint8_t>(recv_len);
+    if (xx + recv_len > sizeof(pTranscv_Info->sSendData)) {
+      ALOGE("%s: Receive length exceeds limits", fn);
+      return STATUS_FAILED;
+    }
     memcpy(&(pTranscv_Info->sSendData[xx]), pTranscv_Info->sRecvData, recv_len);
     pTranscv_Info->sSendlength = xx + recv_len;
     status = LSC_SendtoLsc(Os_info, status, pTranscv_Info, LS_Comm);
@@ -1344,6 +1373,10 @@ tLSC_STATUS Process_EseResponse(Lsc_TranscieveInfo_t* pTranscv_Info,
       pTranscv_Info->sSendData[xx++] = 0x00;
       pTranscv_Info->sSendData[xx++] = MAX_SIZE;
       recv_len = recv_len - MAX_SIZE;
+      if (xx + MAX_SIZE > sizeof(pTranscv_Info->sSendData)) {
+        ALOGE("%s: Receive length exceeds limits", fn);
+        return STATUS_FAILED;
+      }
       memcpy(&(pTranscv_Info->sSendData[xx]), pTranscv_Info->sRecvData,
              MAX_SIZE);
       pTranscv_Info->sSendlength = xx + MAX_SIZE;
@@ -1359,6 +1392,10 @@ tLSC_STATUS Process_EseResponse(Lsc_TranscieveInfo_t* pTranscv_Info,
     pTranscv_Info->sSendData[xx++] = LAST_BLOCK;
     pTranscv_Info->sSendData[xx++] = 0x01;
     pTranscv_Info->sSendData[xx++] = recv_len;
+    if (xx + recv_len > sizeof(pTranscv_Info->sSendData)) {
+      ALOGE("%s: Receive length exceeds limits", fn);
+      return STATUS_FAILED;
+    }
     memcpy(&(pTranscv_Info->sSendData[xx]), pTranscv_Info->sRecvData, recv_len);
     pTranscv_Info->sSendlength = xx + recv_len;
     status = LSC_SendtoLsc(Os_info, status, pTranscv_Info, LS_Comm);
@@ -1377,31 +1414,36 @@ tLSC_STATUS Process_EseResponse(Lsc_TranscieveInfo_t* pTranscv_Info,
 **
 *******************************************************************************/
 tLSC_STATUS Process_SelectRsp(uint8_t* Recv_data, uint32_t Recv_len) {
-  (void)Recv_len;
   static const char fn[] = "Process_SelectRsp";
   tLSC_STATUS status = STATUS_FAILED;
-  int i = 0;
+  uint32_t i = 0;
   ALOGE("%s: enter", fn);
+
+  if (Recv_len < 2) return status;
 
   if (Recv_data[i] == TAG_SELECT_ID) {
     ALOGD("TAG: TAG_SELECT_ID");
-    int len = 0;
+    uint32_t len = 0;
     i = i + 1;
     len = Recv_data[i];
     ALOGD("TAG_SELECT_ID len = %d", len);
     i = i + 1;
+    if (Recv_len < len + 2) return status;
     if (Recv_data[i] == TAG_LSC_ID) {
       ALOGD("TAG: TAG_LSC_ID");
       i = i + 1;
       len = Recv_data[i];
       i = i + 1 + len;  // points to next tag name A5
+      if (i + 1 >= Recv_len) return status;
       // points to TAG 9F08 for LS application version
       if ((Recv_data[i] == TAG_LS_VER1) && (Recv_data[i + 1] == TAG_LS_VER2)) {
         uint8_t lsaVersionLen = 0;
         ALOGD("TAG: TAG_LS_APPLICATION_VER");
 
         i = i + 2;
+        if (i >= Recv_len) return status;
         lsaVersionLen = Recv_data[i];
+        if (lsaVersionLen > sizeof(lsVersionArr) || i + 1 + lsaVersionLen > Recv_len) return status;
         // points to TAG 9F08 LS application version
         i = i + 1;
         memcpy(lsVersionArr, &Recv_data[i], lsaVersionLen);
@@ -1409,19 +1451,26 @@ tLSC_STATUS Process_SelectRsp(uint8_t* Recv_data, uint32_t Recv_len) {
         // points to Identifier of the Root Entity key set identifier
         i = i + lsaVersionLen;
 
+        if (i >= Recv_len) return status;
         if (Recv_data[i] == TAG_RE_KEYID) {
           i = i + 2;  // rootEntityLen = Recv_data[i+1];
 
+          if (i >= Recv_len) return status;
           if (Recv_data[i] == TAG_LSRE_ID) {
             uint8_t tag42Len = 0;
             i = i + 1;
+            if (i >= Recv_len) return status;
             tag42Len = Recv_data[i];
+            if (tag42Len + 1 > sizeof(tag42Arr) || i + tag42Len + 1 >= Recv_len) return status;
             // copy the data including length
             memcpy(tag42Arr, &Recv_data[i], tag42Len + 1);
             i = i + tag42Len + 1;
             ALOGD("tag42Arr %s", ARR_AS_STRING(tag42Arr).c_str());
+            if (i >= Recv_len) return status;
             if (Recv_data[i] == TAG_LSRE_SIGNID) {
+              if (i + 1 >= Recv_len) return status;
               const uint8_t tag45Len = Recv_data[i + 1];
+              if (tag45Len + 1 > sizeof(tag45Arr) || i + 1 + tag45Len + 1 > Recv_len) return status;
               memcpy(tag45Arr, &Recv_data[i + 1], tag45Len + 1);
               status = STATUS_OKAY;
             } else {

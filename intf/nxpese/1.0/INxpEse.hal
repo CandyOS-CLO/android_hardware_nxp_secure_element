@@ -1,6 +1,6 @@
 /******************************************************************************
  *
- *  Copyright (C) 2018 NXP Semiconductors
+ *  Copyright (C) 2018, 2026 NXP Semiconductors
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -23,9 +23,8 @@ interface INxpEse {
      *
      * Based on the ioctlType, input data bytes are processed and
      * Output data bytes are generated.
-     * @param ioctlType contains type of functionality as below
-     *         HAL_NFC_IOCTL_RF_STATUS_UPDATE to update RF status information
+     *
      * @return output data as stream of bytes
      */
-    ioctl(uint64_t ioctlType, vec<uint8_t> inputData) generates(vec<uint8_t> outputData);
+    ioctl(uint64_t ioctlType, EseData inputData) generates(EseData outputData);
 };

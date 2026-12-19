@@ -39,10 +39,10 @@ public final class SemsAgent {
   public static final byte SEMS_STATUS_DENIED = 0x03;
   public static final byte SEMS_STATUS_UNKNOWN = 0x0F;
   public static final byte SEMS_STATUS_HASH_INVALID = 0x04;
-  public String SEMS_HASH_TYPE_SHA1 = "SHA1";
-  public String SEMS_HASH_TYPE_SHA256 = "SHA256";
-  public static final short major = 1;
-  public static final short minor = 7;
+  private String SEMS_HASH_TYPE_SHA1 = "SHA1";
+  private String SEMS_HASH_TYPE_SHA256 = "SHA256";
+  public static final short major = 2;
+  public static final short minor = 8;
 
   private static final byte DEFAULT_TERMINAL_ID = 1;
   private static SemsAgent sInstance;
@@ -65,7 +65,7 @@ public final class SemsAgent {
   private static final int NXP_EN_SN330U = 1;
 
   private static final int NFC_NXP_MW_ANDROID_VER = 17; // Android version used by NFC MW
-  private static final int NFC_NXP_MW_VERSION_MAJ = 0x02; // MW Major Version
+  private static final int NFC_NXP_MW_VERSION_MAJ = 0x07; // MW Major Version
   private static final int NFC_NXP_MW_VERSION_MIN = 0x00; // MW Minor Version
   private static final int NFC_NXP_MW_CUSTOMER_ID = 0x00; // MW Customer ID
   private static final int NFC_NXP_MW_RC_VERSION = 0x00; // MW RC Version
@@ -104,7 +104,7 @@ public final class SemsAgent {
     validation |= (NXP_EN_PN557 << 11);
 
     String version =
-        String.format("SEMS Version: NXP_AR_%02X_%05X_%02d.%02X.%02X", NFC_NXP_MW_CUSTOMER_ID,
+        String.format("SEMS Version: NFC_AR_%02X_%05X_%02d.%02X.%02X", NFC_NXP_MW_CUSTOMER_ID,
             validation, NFC_NXP_MW_ANDROID_VER, NFC_NXP_MW_VERSION_MAJ, NFC_NXP_MW_VERSION_MIN);
     Log.d(TAG, version);
   }
@@ -326,7 +326,7 @@ public final class SemsAgent {
           SemsApduChannelFactory.OMAPI_CHANNEL, sContext, sTerminalID);
       mExecutor = SemsExecutor.getInstance(mSemsApduChannel, sContext);
       return mExecutor.getHashAlgorithm();
-    } catch (Exception e) {
+    } catch (SemsException e) {
       throw new SemsException("Unable to get Hash type");
     }
   }
@@ -352,7 +352,7 @@ public final class SemsAgent {
           SemsApduChannelFactory.OMAPI_CHANNEL, sContext, sTerminalID);
       mExecutor = SemsExecutor.getInstance(mSemsApduChannel, sContext);
       return mExecutor.setHashAlgorithm(semsHashAlgoType);
-    } catch (Exception e) {
+    } catch (SemsException e) {
       throw new SemsException("Unable to set Hash type");
     }
   }

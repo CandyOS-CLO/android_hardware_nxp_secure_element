@@ -1,6 +1,6 @@
 /*******************************************************************************
  *
- *  Copyright 2018, 2023, 2025 NXP
+ *  Copyright 2018, 2023, 2025-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -63,7 +63,7 @@ extern bool nfc_debug_enabled;
 ** Function:        checkeSEClientRequired
 **
 ** Description:     Read the interface and condition for ese Update(JCOP
-*download/LS download)
+* download/LS download)
 **
 ** Returns:         SUCCESS of ok
 **
